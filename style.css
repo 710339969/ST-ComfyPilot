@@ -1,0 +1,267 @@
+.comfypilot-panel {
+  border: 1px solid var(--SmartThemeBorderColor, #444);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.comfypilot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.comfypilot-version {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.5;
+}
+
+.comfypilot-panel.inline-drawer {
+  padding: 6px 10px;
+}
+
+.comfypilot-section {
+  border-top: 1px dashed var(--SmartThemeBorderColor, #3a3a3a);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.comfypilot-label {
+  opacity: 0.75;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.comfypilot-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.comfypilot-inline .text_pole {
+  flex: 1;
+  min-width: 120px;
+}
+
+.comfypilot-status {
+  font-size: 12px;
+  opacity: 0.85;
+  padding: 4px 0;
+  word-break: break-all;
+}
+
+.comfypilot-status.comfypilot-error {
+  color: #ff6b6b;
+}
+
+/* 提示词 API：手机上一行一个框，别挤成一坨 */
+.comfypilot-api {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.comfypilot-api .text_pole {
+  width: 100%;
+}
+
+.comfypilot-profile {
+  font-size: 12px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  line-height: 1.7;
+}
+
+.comfypilot-row {
+  white-space: pre-wrap;
+}
+
+.comfypilot-sheet {
+  font-size: 12px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  max-height: 160px;
+  overflow: auto;
+}
+
+.comfypilot-wardrobe {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  max-height: 200px;
+  overflow: auto;
+}
+
+.comfypilot-wardrobe-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.comfypilot-wardrobe-item:last-child {
+  border-bottom: none;
+}
+
+.comfypilot-wardrobe-item.pinned {
+  background: rgba(255, 212, 121, 0.08);
+}
+
+.comfypilot-wardrobe-desc {
+  flex: 1;
+  word-break: break-word;
+}
+
+.comfypilot-wardrobe-meta {
+  flex: none;
+  font-size: 10px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+.comfypilot-wardrobe-pin {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.comfypilot-log {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.comfypilot-image {
+  margin-top: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--SmartThemeBorderColor, #444);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.comfypilot-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
+}
+
+.comfypilot-image-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.comfypilot-meta {
+  flex: 1;
+  font-family: ui-monospace, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 正文改过、图还是旧的：不挡视线，但要一眼看得出来 */
+.comfypilot-image.comfypilot-stale img {
+  opacity: 0.55;
+}
+
+.comfypilot-stale-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: #ffd479;
+  border: 1px solid rgba(255, 212, 121, 0.5);
+  background: rgba(255, 212, 121, 0.12);
+  white-space: nowrap;
+}
+
+/* 灯箱：手机上用覆盖层，不依赖 window.open */
+.comfypilot-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  gap: 8px;
+}
+
+.comfypilot-lightbox img {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.comfypilot-lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ddd;
+  font-size: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.comfypilot-lightbox-prompt {
+  max-width: 720px;
+  width: 100%;
+  max-height: 22vh;
+  overflow: auto;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 8px;
+  border-radius: 6px;
+}
+
+@media (max-width: 600px) {
+  .comfypilot-panel {
+    font-size: 12px;
+    padding: 8px;
+  }
+
+  .comfypilot-inline .text_pole {
+    min-width: 90px;
+  }
+
+  .comfypilot-image-bar {
+    flex-wrap: wrap;
+  }
+
+  .comfypilot-meta {
+    flex-basis: 100%;
+  }
+}
