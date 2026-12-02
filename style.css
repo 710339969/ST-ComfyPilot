@@ -95,6 +95,25 @@
   overflow: auto;
 }
 
+.comfypilot-charbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.comfypilot-charbar .comfypilot-char {
+  font-size: 11px;
+  padding: 2px 8px;
+  opacity: 0.6;
+}
+
+.comfypilot-charbar .comfypilot-char.active {
+  opacity: 1;
+  background: rgba(255, 212, 121, 0.12);
+  border-color: rgba(255, 212, 121, 0.5);
+}
+
 .comfypilot-wardrobe {
   font-size: 12px;
   line-height: 1.5;
