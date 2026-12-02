@@ -67,6 +67,7 @@ const DEFAULTS = {
   apiMode: 'main', // main = 跟随酒馆主 API；custom = 用下面这套
   api: { baseUrl: '', key: '', model: '', transport: 'auto', temperature: 0.9 },
   sheets: {},
+  wardrobes: {},
   profiles: {},
   states: {},
   logs: [],
@@ -303,34 +304,41 @@ function currentCharacter() {
   return null;
 }
 
-async function ensureSheet(force = false) {
-  const ch = currentCharacter();
-  if (!ch) {
-    log('没有识别到当前角色（欢迎页 / 群聊 / 刚切换），这一张不拼外貌', 'warn');
-    return {};
-  }
-  const name = ch.name;
-  if (!force && S.sheets[name]) return S.sheets[name];
+async function ensureSheet(force = false, name = null) {
+  const who = name || activeName();
+  const ch = (ctx.characters || []).find((c) => c?.name === who) || null;
+  const key = ch?.name || who;
+  if (!force && S.sheets[key]) return S.sheets[key];
 
-  const text = [ch?.description, ch?.personality, ch?.scenario, ch?.first_mes, ch?.mes_example]
-    .filter(Boolean)
-    .join('\n');
+  // 有角色卡就用卡；没有卡（群聊里的 NPC）就从她自己的楼层里抽。
+  let text = ch
+    ? [ch.description, ch.personality, ch.scenario, ch.first_mes, ch.mes_example].filter(Boolean).join('\n')
+    : '';
+  if (!text) {
+    text = (ctx.chat || [])
+      .filter((m) => !m.is_user && m.name === key)
+      .slice(-8)
+      .map((m) => cleanScene(m.mes))
+      .join('\n');
+  }
+  if (!text) log(`「${key}」没有角色卡，也没有可用正文，这一张不拼外貌`, 'warn');
+
   const base = guessSheet(text);
   const outfit = guessOutfit(text);
   if (outfit) base.outfit = outfit;
 
   if (S.useAIForSheet && text.length > 40) {
     try {
-      const raw = await llm(buildSheetPrompt({ name, cardText: text, firstMes: ch?.first_mes }), 300);
+      const raw = await llm(buildSheetPrompt({ name: key, cardText: text, firstMes: ch?.first_mes }), 300);
       const ai = parseSheetJson(stripReasoning(raw), base);
       Object.assign(base, Object.fromEntries(Object.entries(ai).filter(([, v]) => v)));
     } catch (e) {
       log(`角色档案 AI 补全失败，先用规则结果：${e.message}`, 'warn');
     }
   }
-  S.sheets[name] = base;
+  S.sheets[key] = base;
   save();
-  log(`已为「${name}」建档：${Object.entries(base).filter(([k, v]) => v && k !== 'source').map(([k, v]) => `${k}=${v}`).join(' / ') || '空'}`);
+  log(`已为「${key}」建档：${Object.entries(base).filter(([k, v]) => v && k !== 'source').map(([k, v]) => `${k}=${v}`).join(' / ') || '空'}`);
   return base;
 }
 
@@ -385,19 +393,90 @@ function chatKey() {
   return ctx.getCurrentChatId?.() || currentCharacter()?.name || 'default';
 }
 
-function stateStore() {
+/** 当前聊天的默认角色（角色卡）；群聊 / 欢迎页兜底 */
+function defaultCharacterName() {
+  const ch = currentCharacter();
+  if (ch?.name) return ch.name;
+  const meta = ctx.chatMetadata?.character_name;
+  if (meta) return meta;
+  return ctx.name2 && ctx.name2 !== 'SillyTavern System' ? ctx.name2 : '角色';
+}
+
+/** 当前选中的角色；档案、状态、衣橱都跟着这个走 */
+function activeName() {
+  return S.states?.[chatKey()]?.active || defaultCharacterName();
+}
+
+function setActiveName(name) {
+  if (!name) return;
+  const key = chatKey();
+  S.states[key] ??= {};
+  S.states[key].active = name;
+  save();
+  renderCharacterBar();
+  renderSheet(S.sheets[name] || null);
+  renderStatePanel();
+  renderWardrobePanel();
+}
+
+/** 当前聊天里出现过的角色：默认角色卡 + 发言过的角色 */
+function chatCharacterNames() {
+  const names = [];
+  const add = (n) => {
+    const s = String(n || '').trim();
+    if (s && s !== 'SillyTavern System' && !names.includes(s)) names.push(s);
+  };
+  add(defaultCharacterName());
+  for (const m of ctx.chat || []) if (!m.is_user) add(m.name);
+  return names;
+}
+
+/** 把 0.5.x 的「聊天级 byMes / wardrobe」迁移到默认角色名下 */
+function migrateChatStore(root) {
+  if (!root || (!root.byMes && !root.wardrobe)) return;
+  const who = root.active || defaultCharacterName();
+  root.characters ??= {};
+  root.characters[who] ??= { byMes: {} };
+  if (root.byMes) {
+    root.characters[who].byMes = root.byMes;
+    delete root.byMes;
+  }
+  if (root.wardrobe) {
+    const target = globalWardrobe(who);
+    for (const [id, outfit] of Object.entries(root.wardrobe.outfits || {})) {
+      if (!target.outfits[id]) target.outfits[id] = outfit;
+    }
+    if (!target.pinned && root.wardrobe.pinned) target.pinned = root.wardrobe.pinned;
+    delete root.wardrobe;
+  }
+  root.active = who;
+}
+
+/** 衣橱是角色级资产：换聊天、换设备都能继续用 */
+function globalWardrobe(name = activeName()) {
+  S.wardrobes ??= {};
+  S.wardrobes[name] ??= makeWardrobe();
+  S.wardrobes[name].outfits ??= {};
+  return S.wardrobes[name];
+}
+
+/** 某一角色的楼层状态；每个角色独立，不会互相覆盖 */
+function stateStore(name = activeName()) {
   S.states ??= {};
   const key = chatKey();
-  S.states[key] ??= { byMes: {} };
-  if (!S.states[key].byMes) S.states[key].byMes = {};
-  if (!S.states[key].wardrobe) S.states[key].wardrobe = makeWardrobe();
-  if (!S.states[key].wardrobe.outfits) S.states[key].wardrobe.outfits = {};
-  return S.states[key];
+  const root = (S.states[key] ??= {});
+  migrateChatStore(root);
+  root.active ||= defaultCharacterName();
+  const who = name || root.active;
+  root.characters ??= {};
+  root.characters[who] ??= { byMes: {} };
+  root.characters[who].byMes ??= {};
+  return root.characters[who];
 }
 
 /** 这一楼之前最近的一张状态快照；正文没变的楼层才算数 */
-function prevState(mesId) {
-  const byMes = stateStore().byMes;
+function prevState(mesId, name = activeName()) {
+  const byMes = stateStore(name).byMes;
   const start = Math.min(mesId - 1, (ctx.chat?.length || 1) - 1);
   for (let i = start; i >= 0; i--) {
     if (!byMes[i]) continue;
@@ -408,8 +487,8 @@ function prevState(mesId) {
 }
 
 /** 面板显示：从最后一楼往前找，跳过正文已经改过的楼层 */
-function latestState() {
-  const byMes = stateStore().byMes;
+function latestState(name = activeName()) {
+  const byMes = stateStore(name).byMes;
   const ids = Object.keys(byMes).map(Number).sort((a, b) => b - a);
   for (const id of ids) {
     const found = stateForHash(byMes[id], mesHash(id));
@@ -419,17 +498,17 @@ function latestState() {
 }
 
 /** 固定衣橱里的某套外装，下一张图优先用它 */
-function applyPinned(state) {
-  const pin = pinnedOutfit(stateStore().wardrobe);
+function applyPinned(state, name = activeName()) {
+  const pin = pinnedOutfit(globalWardrobe(name));
   return pin?.desc ? { ...state, outfit: pin.desc } : state;
 }
 
-function saveState(mesId, snapshot) {
-  const store = stateStore();
+function saveState(mesId, snapshot, name = activeName()) {
+  const store = stateStore(name);
   const hash = mesHash(mesId);
   // 同一楼换了正文就开一个新分支；旧分支留在 variants 里，滑回去还能恢复。
   store.byMes[mesId] = putFloorState(store.byMes[mesId], hash, { ...snapshot, mesId });
-  collectOutfit(store.wardrobe, snapshot.outfit, mesId);
+  collectOutfit(globalWardrobe(name), snapshot.outfit, mesId);
   save();
   renderStatePanel();
   renderWardrobePanel();
@@ -516,14 +595,13 @@ async function generate(mesId, { silent = false } = {}) {
     const p = prepare(json, state.objectInfo);
     if (!p.ready) throw new Error(p.problem || '这套工作流不能直接文生图');
 
-    const ch = currentCharacter();
-    const name = ch?.name || ctx.name2 || '角色';
-    const sheet = await ensureSheet();
+    const name = activeName();
+    const sheet = await ensureSheet(false, name);
     renderSheet(sheet);
 
     setStatus('写提示词…');
     // 这一楼从「上一楼的状态」接着画，而不是每次从角色档案重来。
-    const prev = applyPinned(prevState(mesId));
+    const prev = applyPinned(prevState(mesId, name), name);
     const { text: raw, state: patch } = await writePrompt(p.d, {
       sceneText: sceneText(mesId),
       charName: name,
@@ -561,11 +639,11 @@ async function generate(mesId, { silent = false } = {}) {
     // 先存到酒馆自己的 user/images 下，再把路径写进楼层的 extra 里，刷新后能原样挂回来。
     const url = await saveImage(blob, name);
     const hash = mesHash(mesId);
-    const meta = { url, text, seed, w, h, workflow: S.workflow, family: p.d.family, sourceHash: hash, at: Date.now() };
+    const meta = { url, text, seed, w, h, workflow: S.workflow, family: p.d.family, character: name, sourceHash: hash, at: Date.now() };
     insertImage(mesId, url, meta);
     persistImage(mesId, meta);
     // 状态按楼层留快照：重画旧楼用那一楼的状态，不会拿最新状态去画旧剧情。
-    saveState(mesId, { ...nextState, sourceHash: hash });
+    saveState(mesId, { ...nextState, sourceHash: hash }, name);
     setStatus(`完成 · ${(blob.size / 1024 / 1024).toFixed(1)}MB`);
     log(`出图完成，已插入楼层 ${mesId}`);
     return url;
@@ -782,6 +860,8 @@ async function copyText(text) {
 
 let autoTimer = null;
 function onMessageReceived(mesId) {
+  migrateChatStore(S.states?.[chatKey()]);
+  renderCharacterBar();
   if (!S.enabled || !S.auto || !S.workflow) return;
   const mes = ctx.chat?.[mesId];
   if (!mes || mes.is_user) return;
@@ -822,12 +902,15 @@ function onMessageMutated(mesId) {
 /** 删楼后把越界的快照裁掉，避免幽灵状态跟着后面的楼层 */
 function pruneStates() {
   const len = ctx.chat?.length || 0;
-  const store = stateStore();
+  const root = S.states?.[chatKey()];
+  migrateChatStore(root);
   let changed = false;
-  for (const key of Object.keys(store.byMes)) {
-    if (Number(key) >= len) {
-      delete store.byMes[key];
-      changed = true;
+  for (const store of Object.values(root?.characters || {})) {
+    for (const key of Object.keys(store.byMes || {})) {
+      if (Number(key) >= len) {
+        delete store.byMes[key];
+        changed = true;
+      }
     }
   }
   if (changed) {
@@ -909,7 +992,7 @@ function buildPanel() {
     <div class="inline-drawer-content">
       <div class="comfypilot-inline" style="margin-top:6px">
         <label class="checkbox_label"><input type="checkbox" id="comfypilot-enabled"> 启用</label>
-        <span class="comfypilot-version">v0.5.0</span>
+        <span class="comfypilot-version">v0.6.0</span>
       </div>
 
     <div class="comfypilot-section">
@@ -979,17 +1062,18 @@ function buildPanel() {
     </div>
 
     <div class="comfypilot-section">
-      <div class="comfypilot-label">当前角色档案 <button id="comfypilot-resheet" class="menu_button" style="float:right">重新建档</button></div>
+      <div class="comfypilot-label">角色档案 <button id="comfypilot-resheet" class="menu_button" style="float:right">重新建档</button></div>
+      <div id="comfypilot-charbar" class="comfypilot-charbar"></div>
       <div id="comfypilot-sheet" class="comfypilot-sheet">未建档</div>
     </div>
 
     <div class="comfypilot-section">
-      <div class="comfypilot-label">当前画面状态 <button id="comfypilot-restate" class="menu_button" style="float:right">重置</button></div>
+      <div class="comfypilot-label">画面状态（当前角色） <button id="comfypilot-restate" class="menu_button" style="float:right">重置</button></div>
       <div id="comfypilot-state" class="comfypilot-sheet">还没有状态，下一张图会自己建立。</div>
     </div>
 
     <div class="comfypilot-section">
-      <div class="comfypilot-label">自动衣橱 <button id="comfypilot-wardrobe-clear" class="menu_button" style="float:right">清空</button></div>
+      <div class="comfypilot-label">衣橱（当前角色） <button id="comfypilot-wardrobe-clear" class="menu_button" style="float:right">清空</button></div>
       <div id="comfypilot-wardrobe" class="comfypilot-wardrobe">还没有记录。出图后会自动收集当前外装。</div>
     </div>
 
@@ -1097,23 +1181,23 @@ function buildPanel() {
 
   $('#comfypilot-restate').on('click', () => {
     stateStore().byMes = {};
-    stateStore().wardrobe.pinned = '';
+    globalWardrobe().pinned = '';
     save();
     renderStatePanel();
     renderWardrobePanel();
-    toast('画面状态已重置，下一张图会从空开始', 'success');
+    toast('当前角色的画面状态已重置，下一张图会从空开始', 'success');
   });
 
   $('#comfypilot-wardrobe-clear').on('click', () => {
-    stateStore().wardrobe = makeWardrobe();
+    S.wardrobes[activeName()] = makeWardrobe();
     save();
     renderWardrobePanel();
-    toast('衣橱已清空', 'success');
+    toast('当前角色的衣橱已清空', 'success');
   });
 
   $('#comfypilot-wardrobe').on('click', '.comfypilot-wardrobe-pin', function () {
     const id = decodeURIComponent(this.dataset.key || '');
-    const w = stateStore().wardrobe;
+    const w = globalWardrobe();
     if (!id || !w.outfits?.[id]) return;
     w.pinned = w.pinned === id ? '' : id;
     save();
@@ -1122,11 +1206,16 @@ function buildPanel() {
     toast(w.pinned ? `已固定外装：${w.outfits[id].desc}` : '已取消固定外装', 'success');
   });
 
+  $('#comfypilot-charbar').on('click', '.comfypilot-char', function () {
+    setActiveName(decodeURIComponent(this.dataset.name || ''));
+  });
+
   renderWorkflowSelect();
   renderProfile();
   const el = document.getElementById('comfypilot-log');
   if (el) el.textContent = S.logs.slice(-60).map((l) => l.line).join('\n');
-  renderSheet(S.sheets[currentCharacter()?.name || '当前角色']);
+  renderCharacterBar();
+  renderSheet(S.sheets[activeName()] || null);
   renderStatePanel();
   renderWardrobePanel();
 }
@@ -1136,11 +1225,24 @@ function renderSheet(sheet) {
   if (box) box.textContent = sheetSummary(sheet);
 }
 
+function renderCharacterBar() {
+  const box = document.getElementById('comfypilot-charbar');
+  if (!box) return;
+  const active = activeName();
+  const names = chatCharacterNames();
+  box.innerHTML = names
+    .map(
+      (n) =>
+        `<button class="menu_button comfypilot-char${n === active ? ' active' : ''}" data-name="${encodeURIComponent(n)}">${escapeHtml(n)}</button>`,
+    )
+    .join('');
+}
+
 function renderStatePanel() {
   const box = document.getElementById('comfypilot-state');
   if (!box) return;
   const s = latestState();
-  const pin = pinnedOutfit(stateStore().wardrobe);
+  const pin = pinnedOutfit(globalWardrobe());
   const rows = [];
   if (pin?.desc) {
     rows.push(`<div class="comfypilot-row"><b>固定外装</b>：${escapeHtml(pin.desc)}</div>`);
@@ -1155,7 +1257,7 @@ function renderStatePanel() {
 function renderWardrobePanel() {
   const box = document.getElementById('comfypilot-wardrobe');
   if (!box) return;
-  const w = stateStore().wardrobe;
+  const w = globalWardrobe();
   const list = Object.values(w.outfits || {})
     .sort((a, b) => (b.lastMes - a.lastMes) || (b.count - a.count))
     .slice(0, 12);
@@ -1193,8 +1295,14 @@ jQuery(async () => {
   eventSource.on(eventTypes.MESSAGE_EDITED, (mesId) => onMessageMutated(mesId));
   eventSource.on(eventTypes.MESSAGE_DELETED, () => pruneStates());
   eventSource.on(eventTypes.CHAT_CHANGED, () => {
-    const name = currentCharacter()?.name;
-    renderSheet(name ? S.sheets[name] : null);
+    const key = chatKey();
+    S.states[key] ??= {};
+    migrateChatStore(S.states[key]);
+    if (!chatCharacterNames().includes(activeName())) {
+      S.states[key].active = defaultCharacterName();
+    }
+    renderCharacterBar();
+    renderSheet(S.sheets[activeName()] || null);
     renderStatePanel();
     renderWardrobePanel();
     // 聊天刚加载时楼层还在渲染，等一拍再补图
