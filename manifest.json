@@ -1,0 +1,11 @@
+{
+  "display_name": "ComfyPilot · 画布自动挡",
+  "loading_order": 120,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "local",
+  "version": "0.5.0",
+  "homePage": ""
+}
