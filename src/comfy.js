@@ -137,7 +137,9 @@ export class ComfyClient {
   async getWorkflow(path) {
     const p = path.startsWith('workflows/') ? path : `workflows/${path}`;
     const segs = p.split('/').map(encodeURIComponent);
-    const directForm = segs.join('/');
+    // 直连也必须把斜杠编码成 %2F：ComfyUI 的 /userdata/{file} 只匹配一段。
+    // 之前这里写的是 segs.join('/')，在手机直连时会 404，扫描结果就是一堆 ⚠。
+    const directForm = segs.join('%2F');
     const proxyForm = segs.join('%252F');
 
     // 这里不走 request() 的自动回退：它的错误被层层包装后已经分不清是哪一条路失败。
